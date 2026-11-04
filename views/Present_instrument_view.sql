@@ -56,7 +56,7 @@ transactions_view AS (
 ),
 
 transactions_view_max_instrument_age AS (
-  SELECT DISTINCT
+  SELECT
     project_id,
     instrument_id,
     MAX(age_of_instrument) AS age_of_instrument
