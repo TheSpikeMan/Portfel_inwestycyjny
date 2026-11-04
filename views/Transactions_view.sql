@@ -1,15 +1,28 @@
 CREATE OR REPLACE VIEW `projekt-inwestycyjny.Transactions.Transactions_view` AS
 WITH
 -- Przechowuje dane transakcji giełdowych
-transactions_data AS (SELECT * FROM `projekt-inwestycyjny.Transactions.Transactions`),
+transactions_data_raw AS (SELECT * FROM `projekt-inwestycyjny.Transactions.Transactions`),
 -- Przechowuje informacje o kursach walut na dany dzień
-currency_data_raw AS (SELECT * FROM `projekt-inwestycyjny.Waluty.Currency_view`),
+currency_data_raw     AS (SELECT * FROM `projekt-inwestycyjny.Waluty.Currency_view`),
 -- Przechowuje dane instrumentów finansowych
-instruments_data  AS (SELECT * FROM `projekt-inwestycyjny.Dane_instrumentow.Instruments`),
+instruments_data      AS (SELECT * FROM `projekt-inwestycyjny.Dane_instrumentow.Instruments`),
 -- Przechowuje dane typów instrumentów finansowych
-instruments_types AS (SELECT * FROM `projekt-inwestycyjny.Dane_instrumentow.Instrument_types`),
+instruments_types     AS (SELECT * FROM `projekt-inwestycyjny.Dane_instrumentow.Instrument_types`),
 -- Przechowuje dane giełdowe instrumentów finansowych
-daily_raw         AS (SELECT * FROM `projekt-inwestycyjny.Dane_instrumentow.Daily`),
+daily_raw             AS (SELECT * FROM `projekt-inwestycyjny.Dane_instrumentow.Daily`),
+
+-- TRANSACTIONS DATA --
+transactions_data AS (
+  SELECT *
+  FROM transactions_data_raw
+  QUALIFY TRUE
+    AND ROW_NUMBER() OVER (
+      PARTITION BY
+        Project_id,
+        Transaction_id,
+        Transaction_type
+    ) = 1
+),
 
 -- CURRENCY_DATA --
 /* Przechowuje informacje o kursach walutowych, wraz z wyznaczeniem kursu walutowego na dzień poprzedni */
