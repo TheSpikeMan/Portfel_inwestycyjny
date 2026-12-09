@@ -199,6 +199,9 @@ final_aggregation AS (
 )
 
 SELECT
-  *
+  Transaction_id,
+  CAST(Transaction_timestamp AS DATE) AS Transaction_date,
+  Transaction_timestamp,
+  * EXCEPT (Transaction_id, Transaction_timestamp)
 FROM final_aggregation
-ORDER BY Project_id, Transaction_timestamp
+ORDER BY Project_id, Transaction_timestamp;
