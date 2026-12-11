@@ -36,25 +36,28 @@ instrument_types AS (
   FROM instrument_types_raw
 ),
 
-transactions_view AS (
+position_transactions AS (
   SELECT
-    SAFE_CAST(transaction_timestamp AS DATE) AS transaction_date,
-    transaction_id,
-    transaction_type,
     project_id,
-    currency,
-    transaction_amount,
-    transaction_date_ticker_amount,
-    transaction_price,
     instrument_id,
-    ticker,
-    instrument_type_id
+    transaction_id,
+    transaction_timestamp,
+    transaction_type_group,
+    transaction_amount,
+    transaction_amount_with_sign,
+    transaction_price,
+    last_currency_close
   FROM transactions_view_raw
   WHERE transaction_type_group IN ('Buy_amount', 'Sell_amount')
-  QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY project_id, ticker
-    ORDER BY transaction_timestamp DESC
-  ) = 1
+),
+
+transactions_view AS (
+  SELECT
+    project_id,
+    instrument_id,
+    SUM(transaction_amount_with_sign) AS current_amount
+  FROM position_transactions
+  GROUP BY project_id, instrument_id
 ),
 
 transactions_view_max_instrument_age AS (
@@ -73,6 +76,7 @@ daily AS (
     ticker,
     close
   FROM daily_raw
+  WHERE `date` IS NOT NULL AND close IS NOT NULL
   QUALIFY ROW_NUMBER() OVER (
     PARTITION BY project_id, ticker
     ORDER BY `date` DESC
@@ -80,9 +84,17 @@ daily AS (
 ),
 
 transaction_view_present_instruments AS (
-  SELECT *
-  FROM transactions_view
-  WHERE transaction_date_ticker_amount <> 0
+  SELECT
+    tv.project_id,
+    i.ticker,
+    tv.instrument_id,
+    i.instrument_type_id,
+    tv.current_amount
+  FROM transactions_view AS tv
+  LEFT JOIN instruments AS i
+    ON i.project_id = tv.project_id
+    AND i.instrument_id = tv.instrument_id
+  WHERE tv.current_amount <> 0
 ),
 
 transaction_view_remaining_amount AS (
@@ -95,12 +107,24 @@ transaction_view_remaining_amount AS (
       0,
       LEAST(
         transaction_amount_with_sign,
-        transaction_date_buy_ticker_amount
-          - COALESCE(cumulative_sell_amount_per_ticker, 0)
+        SUM(IF(transaction_type_group = 'Buy_amount', transaction_amount, 0)) OVER purchase_order
+          - COALESCE(
+            SUM(IF(transaction_type_group = 'Sell_amount', transaction_amount, 0))
+              OVER instrument_history,
+            0
+          )
       )
     ) AS remaining_amount
-  FROM transactions_view_raw
-  WHERE transaction_type_group = 'Buy_amount'
+  FROM position_transactions
+  -- Filtr działa po obliczeniu okien, więc suma sprzedaży obejmuje Sell i Wykup.
+  QUALIFY transaction_type_group = 'Buy_amount'
+  WINDOW
+    instrument_history AS (PARTITION BY project_id, instrument_id),
+    purchase_order AS (
+      instrument_history
+      ORDER BY transaction_timestamp, transaction_id
+      ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+    )
 ),
 
 transaction_view_average_price AS (
@@ -108,12 +132,20 @@ transaction_view_average_price AS (
     project_id,
     instrument_id,
     SUM(remaining_amount) AS current_volume,
-    SAFE_DIVIDE(
-      SUM(remaining_amount * transaction_price * last_currency_close),
-      SUM(remaining_amount)
+    -- Koszt i średnia wymagają ceny i kursu dla każdej pozostałej partii.
+    IF(
+      COUNTIF(remaining_amount > 0 AND (transaction_price IS NULL OR last_currency_close IS NULL)) = 0,
+      SAFE_DIVIDE(
+        SUM(remaining_amount * transaction_price * last_currency_close),
+        SUM(remaining_amount)
+      ),
+      NULL
     ) AS avg_buy_price,
-    SUM(remaining_amount * transaction_price * last_currency_close)
-      AS total_cost
+    IF(
+      COUNTIF(remaining_amount > 0 AND (transaction_price IS NULL OR last_currency_close IS NULL)) = 0,
+      SUM(remaining_amount * transaction_price * last_currency_close),
+      NULL
+    ) AS total_cost
   FROM transaction_view_remaining_amount
   GROUP BY project_id, instrument_id
   HAVING current_volume > 0
@@ -128,9 +160,10 @@ transaction_view_present_instruments_with_quotes AS (
   LEFT JOIN daily AS d
     ON d.ticker = tvpi.ticker
     AND (d.project_id = tvpi.project_id OR d.project_id IS NULL)
+  -- Przy tej samej dacie notowanie projektu ma pierwszeństwo.
   QUALIFY ROW_NUMBER() OVER (
-    PARTITION BY tvpi.project_id, tvpi.ticker
-    ORDER BY (d.project_id IS NOT NULL) DESC
+    PARTITION BY tvpi.project_id, tvpi.instrument_id
+    ORDER BY d.calendar_date DESC, (d.project_id IS NOT NULL) DESC
   ) = 1
 )
 
@@ -141,22 +174,16 @@ SELECT
   it.instrument_type_id,
   it.instrument_type,
   it.instrument_type_main,
-  tvpi.transaction_date_ticker_amount AS current_amount,
+  tvpi.current_amount,
   tvap.avg_buy_price AS transaction_avg_price,
   tvap.total_cost AS transaction_total_cost,
   CAST(tvpi.calendar_date AS STRING) AS calendar_date,
   tvpi.current_price,
-  SAFE_MULTIPLY(
-    tvpi.current_price,
-    tvpi.transaction_date_ticker_amount
-  ) AS current_value
+  SAFE_MULTIPLY(tvpi.current_price, tvpi.current_amount) AS current_value
 FROM transaction_view_present_instruments_with_quotes AS tvpi
 LEFT JOIN transaction_view_average_price AS tvap
   ON tvap.project_id = tvpi.project_id
   AND tvap.instrument_id = tvpi.instrument_id
-LEFT JOIN instruments AS i
-  ON i.project_id = tvpi.project_id
-  AND i.instrument_id = tvpi.instrument_id
 LEFT JOIN instrument_types AS it
-  ON it.instrument_type_id = i.instrument_type_id
+  ON it.instrument_type_id = tvpi.instrument_type_id
 ORDER BY tvpi.ticker;
