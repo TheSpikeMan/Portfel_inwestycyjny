@@ -5,7 +5,7 @@ CREATE OR REPLACE VIEW `projekt-inwestycyjny.Transactions.Present_instrument_vie
   instrument_type_id OPTIONS (description = 'Identyfikator typu instrumentu z dopasowanego wpisu w słowniku typów.'),
   instrument_type OPTIONS (description = 'Nazwa szczegółowego typu instrumentu ze słownika typów.'),
   instrument_type_main OPTIONS (description = 'Główna kategoria instrumentu ze słownika typów.'),
-  current_amount OPTIONS (description = 'Liczba jednostek w portfelu po zsumowaniu zakupów i odjęciu sprzedaży oraz wykupów. Widok obejmuje pozycje o niezerowym saldzie.'),
+  current_amount OPTIONS (description = 'Saldo jednostek po zakupach, sprzedażach i wykupach. Wolumen każdej transakcji jest przeliczany przed sumowaniem na NUMERIC (do 9 miejsc po przecinku). Widok obejmuje pozycje o niezerowym saldzie.'),
   transaction_avg_price OPTIONS (description = 'Średni koszt zakupu jednostki w PLN, ważony liczbą jednostek pozostałych w partiach po rozliczeniu FIFO. Brak ceny lub kursu dla którejkolwiek pozostałej partii daje NULL.'),
   transaction_total_cost OPTIONS (description = 'Łączny koszt zakupu jednostek pozostałych po rozliczeniu FIFO, w PLN. Koszt każdej partii to pozostała liczba jednostek razy cena zakupu razy last_currency_close. Brak ceny lub kursu dla pozostałej partii daje NULL.'),
   calendar_date OPTIONS (description = 'Data ostatniego dostępnego notowania z ceną zamknięcia, zapisana jako tekst w formacie YYYY-MM-DD. Brak notowania daje NULL.'),
@@ -59,8 +59,8 @@ position_transactions AS (
     transaction_id,
     transaction_timestamp,
     transaction_type_group,
-    transaction_amount,
-    transaction_amount_with_sign,
+    CAST(transaction_amount AS NUMERIC) AS transaction_amount,
+    CAST(transaction_amount_with_sign AS NUMERIC) AS transaction_amount_with_sign,
     transaction_price,
     last_currency_close
   FROM transactions_view_raw
@@ -190,7 +190,7 @@ SELECT
   it.instrument_type_id,
   it.instrument_type,
   it.instrument_type_main,
-  tvpi.current_amount,
+  CAST(tvpi.current_amount AS FLOAT64) AS current_amount,
   tvap.avg_buy_price AS transaction_avg_price,
   tvap.total_cost AS transaction_total_cost,
   CAST(tvpi.calendar_date AS STRING) AS calendar_date,
