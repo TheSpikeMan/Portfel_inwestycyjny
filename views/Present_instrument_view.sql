@@ -1,3 +1,19 @@
+CREATE OR REPLACE VIEW `projekt-inwestycyjny.Transactions.Present_instrument_view` (
+  project_id OPTIONS (description = 'Identyfikator portfela, do którego należy pozycja.'),
+  ticker OPTIONS (description = 'Symbol instrumentu z kartoteki portfela, używany do wyszukania notowania.'),
+  instrument_id OPTIONS (description = 'Identyfikator instrumentu. Wraz z project_id identyfikuje pozycję w portfelu.'),
+  instrument_type_id OPTIONS (description = 'Identyfikator typu instrumentu z dopasowanego wpisu w słowniku typów.'),
+  instrument_type OPTIONS (description = 'Nazwa szczegółowego typu instrumentu ze słownika typów.'),
+  instrument_type_main OPTIONS (description = 'Główna kategoria instrumentu ze słownika typów.'),
+  current_amount OPTIONS (description = 'Liczba jednostek w portfelu po zsumowaniu zakupów i odjęciu sprzedaży oraz wykupów. Widok obejmuje pozycje o niezerowym saldzie.'),
+  transaction_avg_price OPTIONS (description = 'Średni koszt zakupu jednostki w PLN, ważony liczbą jednostek pozostałych w partiach po rozliczeniu FIFO. Brak ceny lub kursu dla którejkolwiek pozostałej partii daje NULL.'),
+  transaction_total_cost OPTIONS (description = 'Łączny koszt zakupu jednostek pozostałych po rozliczeniu FIFO, w PLN. Koszt każdej partii to pozostała liczba jednostek razy cena zakupu razy last_currency_close. Brak ceny lub kursu dla pozostałej partii daje NULL.'),
+  calendar_date OPTIONS (description = 'Data ostatniego dostępnego notowania z ceną zamknięcia, zapisana jako tekst w formacie YYYY-MM-DD. Brak notowania daje NULL.'),
+  current_price OPTIONS (description = 'Ostatnia dostępna cena zamknięcia instrumentu w PLN z tabeli Daily. Przy tej samej dacie notowanie portfela ma pierwszeństwo przed wspólnym. Brak notowania daje NULL.'),
+  current_value OPTIONS (description = 'Wartość pozycji w PLN według ostatniego notowania, obliczona jako current_amount razy current_price. Brak ceny daje NULL.')
+)
+OPTIONS (description = 'Otwarte pozycje portfeli inwestycyjnych. Jeden wiersz odpowiada instrumentowi o niezerowym saldzie w danym portfelu i przedstawia liczbę jednostek, koszt zakupu pozostałych partii według FIFO oraz wycenę według ostatniej dostępnej ceny zamknięcia.')
+AS
 WITH
 transactions_view_raw AS (
   SELECT *
