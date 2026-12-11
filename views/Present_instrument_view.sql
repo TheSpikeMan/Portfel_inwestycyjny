@@ -143,20 +143,12 @@ transaction_view_remaining_amount AS (
     )
 ),
 
-transaction_view_average_price AS (
+fifo_position_cost AS (
   SELECT
     project_id,
     instrument_id,
     SUM(remaining_amount) AS current_volume,
     -- Koszt i średnia wymagają ceny i kursu dla każdej pozostałej partii.
-    IF(
-      COUNTIF(remaining_amount > 0 AND (transaction_price IS NULL OR last_currency_close IS NULL)) = 0,
-      SAFE_DIVIDE(
-        SUM(remaining_amount * transaction_price * last_currency_close),
-        SUM(remaining_amount)
-      ),
-      NULL
-    ) AS avg_buy_price,
     IF(
       COUNTIF(remaining_amount > 0 AND (transaction_price IS NULL OR last_currency_close IS NULL)) = 0,
       SUM(remaining_amount * transaction_price * last_currency_close),
@@ -191,15 +183,15 @@ SELECT
   it.instrument_type,
   it.instrument_type_main,
   CAST(tvpi.current_amount AS FLOAT64) AS current_amount,
-  tvap.avg_buy_price AS transaction_avg_price,
-  tvap.total_cost AS transaction_total_cost,
+  SAFE_DIVIDE(fifo.total_cost, fifo.current_volume) AS transaction_avg_price,
+  fifo.total_cost AS transaction_total_cost,
   CAST(tvpi.calendar_date AS STRING) AS calendar_date,
   tvpi.current_price,
   SAFE_MULTIPLY(tvpi.current_price, tvpi.current_amount) AS current_value
 FROM transaction_view_present_instruments_with_quotes AS tvpi
-LEFT JOIN transaction_view_average_price AS tvap
-  ON tvap.project_id = tvpi.project_id
-  AND tvap.instrument_id = tvpi.instrument_id
+LEFT JOIN fifo_position_cost AS fifo
+  ON fifo.project_id = tvpi.project_id
+  AND fifo.instrument_id = tvpi.instrument_id
 LEFT JOIN instrument_types AS it
   ON it.instrument_type_id = tvpi.instrument_type_id
 ORDER BY tvpi.ticker;
